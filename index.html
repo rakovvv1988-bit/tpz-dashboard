@@ -559,13 +559,13 @@ html.view-modern body{background:var(--m-bg,#e8ece6)}
 }
 
 </style>
-</head>
+<style>#daily-view{display:none;background:#f3f5f7;color:#17191c;padding:24px;min-height:100vh;font-family:Inter,system-ui,sans-serif}html.view-daily #daily-view{display:block}html.view-daily #modern,html.view-daily #legacy{display:none!important}#daily-view h1{font-size:26px;margin-bottom:6px}.daily-muted,#daily-status{color:#626973;font-size:13px;margin:12px 0}.daily-controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:20px 0}.daily-controls label{display:grid;gap:4px;font-size:12px}.daily-controls input,.daily-controls select,.daily-controls button{border:1px solid #d5dadf;background:white;color:#17191c;padding:8px;border-radius:6px}.daily-panel{background:white;border:1px solid #dce0e5;border-radius:10px;padding:16px;margin:12px 0}.daily-panel strong{display:block;font-size:30px;margin:6px 0}.daily-panel small{color:#626973}#daily-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.daily-scroll{overflow:auto;max-height:550px}.daily-scroll th{position:sticky;top:0;background:#eef0f3}.daily-scroll td{white-space:nowrap}.daily-scroll td:first-child,.daily-scroll th:first-child{position:sticky;left:0;background:#eef0f3;z-index:1}@media(max-width:600px){#daily-view{padding:12px}.daily-panel strong{font-size:22px}}</style></head>
 <body>
 <div class="vswitch" id="vswitch"><img id="brand-logo" class="brand-logo" alt="Тачка под задачку"><div class="vswitch-in" role="group" aria-label="Вид дашборда">
 <button data-view="legacy" aria-pressed="false">Классический</button>
 <button data-view="nav" aria-pressed="false">Навигатор</button>
 <button data-view="diag" aria-pressed="false">Диагностика</button>
-<button data-view="pulse" aria-pressed="false">Пульс</button>
+<button data-view="pulse" aria-pressed="false">Пульс</button><button id="daily-toggle" aria-pressed="false">По дням</button>
 </div><div class="sync sync-off" id="sync-status" role="status" aria-live="polite">Встроенные данные</div></div>
 <div id="legacy">
 
@@ -645,7 +645,7 @@ html.view-modern body{background:var(--m-bg,#e8ece6)}
 <div class="toast hidden" id="toast"></div>
 
 </div>
-<div id="modern"></div>
+<div id="modern"></div><section id="daily-view"></section>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
 // ══ ПЛАН LYNX (из таблицы «Продвижение брендов», май–декабрь 2026 — интеграция стартовала 10 мая) ══
@@ -1743,5 +1743,25 @@ start();
 })();
 
 </script>
-</body>
+<script>
+(function(){
+const root=document.getElementById('daily-view'), sw=document.getElementById('vswitch'), btn=document.getElementById('daily-toggle');
+let rows=[], headers=[], chart=null, loaded=false, busy=false;
+const fmt=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const defs=[['Подписчики','TKEV07','IGEV01'],['Прирост подписчиков','TKEV08','net'],['Просмотры за день','TKEV12','IGEV05'],['Публикации','TKEV01','IGEV37'],['Охват','TKEV11','IGEV06'],['Лайки','TKEV13','IGEV27'],['Комментарии','TKEV14','IGEV28'],['Репосты','TKEV15','IGEV39']];
+root.innerHTML='<h1>Ежедневная аналитика</h1><p class="daily-muted">Instagram и TikTok · данные Metricool из KPI ТПЗ</p><div class="daily-controls"><label>С <input type="date" id="daily-from"></label><label>По <input type="date" id="daily-to"></label><button id="daily-all">Вся история</button><button id="daily-30">30 дней</button><label>Показатель <select id="daily-metric"></select></label><button id="daily-refresh">Обновить</button></div><p id="daily-status" role="status"></p><div id="daily-cards"></div><div class="daily-panel"><div style="height:340px"><canvas id="daily-chart"></canvas></div></div><div class="daily-panel daily-scroll"><table><thead id="daily-head"></thead><tbody id="daily-body"></tbody></table></div><p class="daily-muted">— нет данных. Охваты по дням не равны уникальному охвату периода. Instagram: лайки, комментарии и репосты относятся к Reels; просмотры включают все форматы. Последние дни могут быть неполными.</p>';
+const el=id=>document.getElementById(id);
+function parse(csv){const out=[];let row=[],v='',q=false;for(let i=0;i<csv.length;i++){const c=csv[i];if(c==='"'){if(q&&csv[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){row.push(v);v='';}else if(c==='\n'&&!q){row.push(v.replace(/\r$/,''));out.push(row);row=[];v='';}else v+=c;}if(v||row.length){row.push(v.replace(/\r$/,''));out.push(row);}return out;}
+function number(v){if(v==null||!String(v).trim())return null;const n=Number(String(v).replace(/[\s\u00a0\u202f]/g,'').replace(',','.'));return Number.isFinite(n)?n:null;}
+function val(r,id){if(id==='net'){const a=val(r,'IGEV43'),b=val(r,'IGEV44');return a===null||b===null?null:a-b;}return number(r[headers.indexOf(id)]);}
+function date(v){if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;const m=/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(v);return m?m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'):null;}
+function show(v){return v===null?'—':fmt.format(v);}
+function range30(){if(!rows.length)return;const last=rows.at(-1)[0],d=new Date(last+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-29);el('daily-from').value=d.toISOString().slice(0,10);el('daily-to').value=last;render();}
+function render(){if(!rows.length)return;const from=el('daily-from').value,to=el('daily-to').value;const filtered=rows.filter(r=>r[0]>=from&&r[0]<=to);const def=defs[Number(el('daily-metric').value)||0];const colors=['#819900','#a020c0'];const names=['TikTok','Instagram'];const series=[1,2].map((k,i)=>({label:names[i],data:filtered.map(r=>val(r,def[k])),borderColor:colors[i],backgroundColor:colors[i]+'88',spanGaps:false,pointRadius:filtered.length>60?0:2,tension:0.15}));el('daily-cards').innerHTML=series.map((s,i)=>{const a=s.data.filter(v=>v!==null);const isStock=def[1]==='TKEV07';const total=a.length?(isStock?a.at(-1):def[1]==='TKEV11'?null:a.reduce((x,y)=>x+y,0)):null;return '<div class="daily-panel"><small>'+s.label+' · '+(isStock?'последнее значение':def[1]==='TKEV11'?'уникальный охват не суммируется':'сумма доступных дней')+'</small><strong>'+show(total)+'</strong><small>Данные: '+a.length+' из '+filtered.length+' дней</small></div>';}).join('');if(chart)chart.destroy();if(window.Chart)chart=new Chart(el('daily-chart'),{type:def[1]==='TKEV07'?'line':'bar',data:{labels:filtered.map(r=>r[0]),datasets:series},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},scales:{x:{ticks:{maxTicksLimit:12}},y:{beginAtZero:def[1]!=='TKEV07'}}}});el('daily-head').innerHTML='<tr><th>Дата</th>'+defs.map(d=>'<th>TikTok · '+d[0]+'</th><th>Instagram · '+d[0]+'</th>').join('')+'</tr>';el('daily-body').innerHTML=filtered.slice().reverse().map(r=>'<tr><td>'+r[0]+'</td>'+defs.map(d=>'<td>'+show(val(r,d[1]))+'</td><td>'+show(val(r,d[2]))+'</td>').join('')+'</tr>').join('');}
+async function load(){if(busy)return;busy=true;el('daily-status').textContent='Загрузка данных…';try{let data=null;for(const endpoint of ['export?format=csv&gid=20261204','gviz/tq?tqx=out:csv&gid=20261204']){try{const res=await fetch('https://docs.google.com/spreadsheets/d/1CqyesInngMx0i0FPVnE7oP4VpRW5NPuMIGr32aybewM/'+endpoint,{cache:'no-store'});if(!res.ok)continue;const p=parse(await res.text());if(p[0]&&p[0].some(x=>x.includes('[TKEV07]'))){data=p;break;}}catch(e){}}if(!data)throw Error('CSV недоступен');headers=data[0].map(x=>(/\[([A-Z0-9]+)\]$/.exec(x)||[])[1]||x);rows=data.slice(1).map(r=>{r[0]=date(r[0]);return r;}).filter(r=>r[0]).sort((a,b)=>a[0].localeCompare(b[0]));if(!rows.length)throw Error('Нет строк');el('daily-status').textContent='История: '+rows[0][0]+' — '+rows.at(-1)[0]+' · '+rows.length+' дней';if(!loaded){loaded=true;range30();}else render();}catch(e){el('daily-status').textContent='Не удалось обновить Google Sheets. '+(loaded?'Показаны ранее загруженные данные.':'Проверьте доступ к CSV.');}finally{busy=false;}}
+el('daily-metric').innerHTML=defs.map((d,i)=>'<option value="'+i+'">'+d[0]+'</option>').join('');
+['daily-from','daily-to','daily-metric'].forEach(id=>el(id).addEventListener('change',render));el('daily-30').onclick=range30;el('daily-all').onclick=()=>{if(rows.length){el('daily-from').value=rows[0][0];el('daily-to').value=rows.at(-1)[0];render();}};el('daily-refresh').onclick=load;
+btn.onclick=()=>{document.documentElement.classList.add('view-daily');sw.querySelectorAll('button[data-view]').forEach(b=>b.setAttribute('aria-pressed','false'));btn.setAttribute('aria-pressed','true');if(!loaded)load();else render();};sw.addEventListener('click',e=>{if(e.target.closest('button[data-view]')){document.documentElement.classList.remove('view-daily');btn.setAttribute('aria-pressed','false');}});setInterval(()=>{if(document.documentElement.classList.contains('view-daily'))load();},600000);
+})();
+</script></body>
 </html>
